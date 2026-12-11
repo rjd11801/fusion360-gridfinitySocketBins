@@ -4,7 +4,7 @@ Reads the socket list (.csv or .xlsx, standard library only), plans the Gridfini
 footprint search, height, row/hole/label positions), and writes the 2-part coloured 3MF for Orca.  Everything here is in millimetres.
 Kept free of Fusion imports so it can be unit-tested with plain Python.
 """
-import csv, io, math, os, re, zipfile
+import csv, io, itertools, math, os, re, zipfile
 import xml.etree.ElementTree as ET
 
 PITCH = 42.0      # Gridfinity grid pitch
@@ -13,7 +13,7 @@ UNIT = 7.0        # Gridfinity height unit
 BASE = 5.0        # Gridfinity base (feet) height
 
 # Single source of truth for the SocketBin version.
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 # SocketBin default TOTAL height (bottom of the feet to the top face, incl. the 5 mm base, no lip).
 # height_units (explicit Gridfinity units) overrides it; height_mm=0 means auto from the deepest hole.
@@ -306,6 +306,103 @@ def _band(lst, o):
 def _row_fits_length(lst, L, o):
     return _min_need_length(lst, o) <= L + 1e-9
 
+# Centered mode, "tight fit" fallback (2 rows only). When the fixed middle band (row heights + label
+# band per row) does not fit the depth, each row's holes are pushed against their outer wall (front row
+# against the front wall, back row against the back wall) and every label sits right next to its OWN hole
+# on the inner side (front row: behind its hole, back row: in front of its hole). Fit is decided by exact
+# clearances: label to every hole >= label_gap, label to label >= LABEL_MIN_GAP, hole to hole >= the thinnest
+# web, everything inside the outer walls. If that fails too, the usual "will not fit" message is shown.
+LABEL_MIN_GAP = 1.5     # mm, minimum clearance between two labels in the tight layout
+
+
+def _label_width(label, lh):
+    lw = 0.0
+    for ch in label:
+        lw += 0.39 if ch in ".,:;!| " else 0.78
+    return lw * lh
+
+
+def _rect_dist(a, b):
+    dx = max(a[0] - b[2], b[0] - a[2], 0.0)
+    dy = max(a[1] - b[3], b[1] - a[3], 0.0)
+    return math.hypot(dx, dy)
+
+
+def _circle_rect_dist(cx, cy, r, rc):
+    dx = max(rc[0] - cx, 0.0, cx - rc[2])
+    dy = max(rc[1] - cy, 0.0, cy - rc[3])
+    return math.hypot(dx, dy) - r
+
+
+def _tight_stats(holes, L, W, o, outer_min):
+    """(problems[list of plain sentences], closest label-to-hole mm, closest label-to-label mm)."""
+    gap = float(o["label_gap"]); lh = float(o["label_height"]); eps = 1e-6
+    web_min = float(o.get("min_web_floor", MIN_WEB_FLOOR)) if o.get("adaptive_walls", ADAPTIVE_WALLS) else float(o["min_web"])
+    problems = []
+    labelled = [(h, (h["x"] - h["label_w"] / 2.0, h["label_y"], h["x"] + h["label_w"] / 2.0, h["label_y"] + lh))
+                for h in holes if h["label"]]
+    min_lh, min_ll = 1e9, 1e9
+    for h, rc in labelled:
+        if rc[0] < outer_min - eps or rc[2] > L - outer_min + eps or rc[1] < outer_min - eps or rc[3] > W - outer_min + eps:
+            problems.append("The label '%s' would run past the edge of the bin." % h["label"])
+        for g in holes:
+            d = _circle_rect_dist(g["x"], g["y"], g["d"] / 2.0, rc)
+            min_lh = min(min_lh, d)
+            if d < gap - eps:
+                problems.append("The label '%s' would be only %s mm from the hole '%s' (needs %s mm)." % (
+                    h["label"], num(round(d, 2)), g["label"], num(gap)))
+    for (h1, r1), (h2, r2) in itertools.combinations(labelled, 2):
+        d = _rect_dist(r1, r2)
+        min_ll = min(min_ll, d)
+        if d < LABEL_MIN_GAP - eps:
+            problems.append("The labels '%s' and '%s' would be only %s mm apart (needs %s mm)." % (
+                h1["label"], h2["label"], num(round(d, 2)), num(LABEL_MIN_GAP)))
+    for g1, g2 in itertools.combinations(holes, 2):
+        d = math.hypot(g1["x"] - g2["x"], g1["y"] - g2["y"]) - (g1["d"] + g2["d"]) / 2.0
+        if d < web_min - eps:
+            problems.append("The holes '%s' and '%s' would be only %s mm apart (needs %s mm)." % (
+                g1["label"], g2["label"], num(round(d, 2)), num(web_min)))
+    for g in holes:
+        if g["y"] - g["d"] / 2.0 < outer_min - eps or W - (g["y"] + g["d"] / 2.0) < outer_min - eps:
+            problems.append("The hole '%s' would be closer than %s mm to the front or back wall." % (g["label"], num(outer_min)))
+    return problems, min_lh, min_ll
+
+
+def _tight_layout(rows, L, W, o):
+    """Tight centered layout for exactly 2 rows, or None. Returns dict(place={socket i: (y, label_y)}, outer, ...)."""
+    if len(rows) != 2:
+        return None
+    lh = float(o["label_height"]); gap = float(o["label_gap"])
+    outer_f = float(o.get("min_outer_wall", MIN_OUTER_WALL)) if o.get("adaptive_walls", ADAPTIVE_WALLS) else float(o["min_web"])
+    cands = [outer_f]
+    if float(o["min_web"]) > outer_f + 1e-9:
+        cands.insert(0, float(o["min_web"]))          # prefer the target wall when there is room for it
+    srows = [sorted(r, key=lambda k: k["i"]) for r in rows]
+    for outer_y in cands:
+        holes = []
+        try:
+            for r, row in enumerate(srows):
+                outer, interior, _ = _row_walls(row, L, o)
+                x_acc = outer
+                for j, k in enumerate(row):
+                    x = x_acc + k["d"] / 2.0
+                    x_acc += k["d"] + (interior if j < len(row) - 1 else 0.0)
+                    if r == 0:
+                        y = outer_y + k["d"] / 2.0
+                        ly = y + k["d"] / 2.0 + gap
+                    else:
+                        y = W - outer_y - k["d"] / 2.0
+                        ly = y - k["d"] / 2.0 - gap - lh
+                    holes.append(dict(i=k["i"], label=k["label"], d=k["d"], x=x, y=y, label_y=ly,
+                                      label_w=_label_width(k["label"], lh)))
+        except ValueError:
+            return None
+        problems, min_lh, min_ll = _tight_stats(holes, L, W, o, outer_f)
+        if not problems:
+            return dict(place=dict((h["i"], (h["y"], h["label_y"])) for h in holes), outer=outer_y,
+                        min_label_hole=min_lh, min_label_label=min_ll)
+    return None
+
 
 def pack(socks, gx, gy, o):
     L = gx * PITCH - CLEAR
@@ -343,7 +440,11 @@ def pack(socks, gx, gy, o):
     min_w = bands_sum + _min_gap_budget(n_rows, o)
     need_w_target = bands_sum + (n_rows + 1) * o["min_web"]
     overflow = [wide] if wide else []
-    if min_w > W + 1e-9:
+    tight = None
+    if (min_w > W + 1e-9 and not bad and n_rows == 2
+            and normalize_label_mode(o.get("label_mode")) == LABEL_CENTERED):
+        tight = _tight_layout(rows, L, W, o)
+    if min_w > W + 1e-9 and tight is None:
         bad.append("%d rows need %s mm of depth > %s mm (thinnest walls)" % (n_rows, num(min_w), num(W)))
         acc = o.get("min_outer_wall", MIN_OUTER_WALL) if o.get("adaptive_walls", ADAPTIVE_WALLS) else o["min_web"]
         step = o.get("min_web_floor", MIN_WEB_FLOOR) if o.get("adaptive_walls", ADAPTIVE_WALLS) else o["min_web"]
@@ -364,7 +465,7 @@ def pack(socks, gx, gy, o):
                 overflow.append(row)
             acc += int_f
     return dict(gx=gx, gy=gy, L=L, W=W, rows=rows, ok=not bad, bad=bad,
-                need_w=need_w_target, min_w=min_w, overflow=overflow)
+                need_w=need_w_target, min_w=min_w, overflow=overflow, tight=tight)
 
 
 class NoFit(Exception):
@@ -522,6 +623,7 @@ def plan(socks, **kw):
         depth_adapted = False
     # Front-to-back: cumulative gap before each row band.
     centered = normalize_label_mode(o.get("label_mode")) == LABEL_CENTERED
+    tight = p.get("tight") if centered else None
     holes = []
     y_cursor = 0.0
     for r, row in enumerate(rows):
@@ -561,8 +663,12 @@ def plan(socks, **kw):
             if k["label"] and not centered and lw > k["d"] + interior - 0.5:
                 warnings.append("label '%s' (~%s mm wide) may run into its neighbours (space %s mm)" % (
                     k["label"], num(round(lw, 1)), num(round(k["d"] + interior, 1))))
-            holes.append(dict(k, row=r + 1, x=x, y=y, cut=cut, web=interior, outer_web=outer,
-                              label_y=(row_label_y if centered else y - k["d"] / 2 - o["label_gap"] - o["label_height"]),
+            hy = y
+            hly = row_label_y if centered else y - k["d"] / 2 - o["label_gap"] - o["label_height"]
+            if tight:
+                hy, hly = tight["place"][k["i"]]
+            holes.append(dict(k, row=r + 1, x=x, y=hy, cut=cut, web=interior, outer_web=outer,
+                              label_y=hly,
                               label_side=("above" if above else "below"), label_w=lw))
         if centered:
             rh = holes[row_start:]
@@ -576,8 +682,20 @@ def plan(socks, **kw):
     row_gap = depth_gaps[0]  # front outer; kept for callers expecting a scalar
     if centered:
         _check_centered_layout(holes, L, W, o)
-        label_note = "centered (labels in the middle band: " + "; ".join(
-            "row %d labels %s holes" % (n + 1, "behind" if label_above(n, len(rows)) else "in front of") for n in range(len(rows))) + ")"
+        if tight:
+            outer_f = float(o.get("min_outer_wall", MIN_OUTER_WALL)) if o.get("adaptive_walls", ADAPTIVE_WALLS) else float(o["min_web"])
+            problems, min_lh, min_ll = _tight_stats(holes, L, W, o, outer_f)
+            if problems:
+                lines = ["With centered labels these sockets don't fit on a %s x %s mm bin." % (num(L), num(W))] + problems
+                lines.append("Use the default label placement, a deeper grid, or fewer rows.")
+                raise NoFit(lines, human="\n".join(lines))
+            label_note = ("centered, tight fit (the fixed middle band did not fit: front row holes against the front wall, "
+                          "back row holes against the back wall, each label next to its own hole; outer wall %s mm, "
+                          "closest label to a hole %s mm, closest label to label %s mm)" % (
+                              num(round(tight["outer"], 2)), num(round(min_lh, 2)), num(round(min_ll, 2))))
+        else:
+            label_note = "centered (labels in the middle band: " + "; ".join(
+                "row %d labels %s holes" % (n + 1, "behind" if label_above(n, len(rows)) else "in front of") for n in range(len(rows))) + ")"
     else:
         label_note = "default (each label in front of its hole)"
     report.append("  Label placement: " + label_note)

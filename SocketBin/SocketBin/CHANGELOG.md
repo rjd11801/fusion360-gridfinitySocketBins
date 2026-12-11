@@ -1,5 +1,8 @@
 # SocketBin changelog
 
+## 1.4.1 - 2026-12-11
+- Centered labels: new tight-fit fallback for 2-row bins. When the fixed middle band does not fit the depth (the bin or grid is too shallow), the front row's holes are pushed against the front wall, the back row's holes against the back wall, and each label sits right next to its own hole on the inner side. The fit is decided by exact clearances: label to any hole at least the label gap, label to label at least 1.5 mm, hole to hole at least the thinnest web, outer walls at least the thinnest outer wall. The labels then step up and down instead of sitting on one straight line. The plan and build report say when the tight fit is used. If it does not fit either, the usual "will not fit" message appears. Default placement and bins whose middle band fits are unchanged. With automatic grid, a smaller grid can now be chosen in centered mode.
+
 ## 1.4.0 - 2026-12-11
 - New "Label placement" drop-down in the dialog: Default (each label in front of its hole, unchanged) or Centered. Centered gathers all labels in the middle band of the bin: the front row's labels go ABOVE (behind) their holes and the back row's labels go BELOW (in front of) theirs (with 3 rows: rows 1-2 above, row 3 below). All labels in a row share one line, so they read as a straight strip in the middle.
 - Centered mode reserves the label band between the rows instead of in front of each row, so the front and back holes sit next to the outer walls (still at least the "thinnest outer wall", 1.5 mm by default). The depth/fit check is the same as before: if the rows do not fit, you get the usual plain-language "will not fit" message. A safety check also stops the build if a label would touch a hole or an outer wall would be too thin.

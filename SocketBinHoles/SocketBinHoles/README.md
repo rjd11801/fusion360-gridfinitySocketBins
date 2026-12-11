@@ -32,7 +32,7 @@ Labels are bold Arial, calibrated to about 5 mm actual glyph height. Font substi
 
 
 ## Label placement (1.2.0)
-After the pocket-floor question a third box asks for the label placement: type default or centered (your last choice is filled in and remembered in socketbinholes_settings.json). default puts each label in front of its hole. centered gathers every label in the middle band of the bin: the front row's labels go ABOVE (behind) their holes and the back row's labels go BELOW (in front of) theirs, so the holes sit next to the outer walls (never closer than 1.5 mm). The fit check is unchanged; a layout that does not fit still gets the plain-language message.
+After the pocket-floor question a third box asks for the label placement: type default or centered (your last choice is filled in and remembered in socketbinholes_settings.json). default puts each label in front of its hole. centered gathers every label in the middle band of the bin: the front row's labels go ABOVE (behind) their holes and the back row's labels go BELOW (in front of) theirs, so the holes sit next to the outer walls (never closer than 1.5 mm). The fit check is unchanged; a layout that does not fit still gets the plain-language message. If the fixed middle band does not fit the blank's depth (2 rows), centered mode falls back to a tight fit: holes against the front/back walls and each label next to its own hole, with exact clearance checks (label to hole at least 2 mm, label to label at least 1.5 mm); the labels then step up and down instead of forming one line.
 
 ## Label-coloured socket floors
 After the existing safety dialog, enter pocket-floor inlay thickness (default **0.6 mm**, **0 = off**).
