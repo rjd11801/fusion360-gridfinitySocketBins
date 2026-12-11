@@ -31,6 +31,9 @@ Labels are bold Arial, calibrated to about 5 mm actual glyph height. Font substi
 - Python syntax and pure-Python planning have been tested. Fusion's adsk runtime and a printed result have NOT been tested outside the author's setup. Send the complete error message if your Fusion version rejects an API call.
 
 
+## Label placement (1.2.0)
+After the pocket-floor question a third box asks for the label placement: type default or centered (your last choice is filled in and remembered in socketbinholes_settings.json). default puts each label in front of its hole. centered gathers every label in the middle band of the bin: the front row's labels go ABOVE (behind) their holes and the back row's labels go BELOW (in front of) theirs, so the holes sit next to the outer walls (never closer than 1.5 mm). The fit check is unchanged; a layout that does not fit still gets the plain-language message.
+
 ## Label-coloured socket floors
 After the existing safety dialog, enter pocket-floor inlay thickness (default **0.6 mm**, **0 = off**).
 The tool recesses a separate disk into each existing pocket floor: diameter and seating depth do not change.

@@ -13,7 +13,7 @@ Fusion 360 scripts that turn a spreadsheet of your sockets into Gridfinity socke
 
 ## Which script to use
 
-| | SocketBin 1.3.0 | SocketBinHoles 1.1.0 |
+| | SocketBin 1.4.0 | SocketBinHoles 1.2.0 |
 |---|---|---|
 | Start from | A sockets list only | A solid bin already open in Fusion, plus a sockets list |
 | What it builds | A new Gridfinity bin: body, feet, pockets, colored hole floors, and labels | Pockets, labels, and optional colored hole floors cut into the body you select |

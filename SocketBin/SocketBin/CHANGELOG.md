@@ -1,5 +1,11 @@
 # SocketBin changelog
 
+## 1.4.0 - 2026-12-11
+- New "Label placement" drop-down in the dialog: Default (each label in front of its hole, unchanged) or Centered. Centered gathers all labels in the middle band of the bin: the front row's labels go ABOVE (behind) their holes and the back row's labels go BELOW (in front of) theirs (with 3 rows: rows 1-2 above, row 3 below). All labels in a row share one line, so they read as a straight strip in the middle.
+- Centered mode reserves the label band between the rows instead of in front of each row, so the front and back holes sit next to the outer walls (still at least the "thinnest outer wall", 1.5 mm by default). The depth/fit check is the same as before: if the rows do not fit, you get the usual plain-language "will not fit" message. A safety check also stops the build if a label would touch a hole or an outer wall would be too thin.
+- Labels that may run into their neighbours are compared with the real distance to the next label in centered mode (warning only, as before).
+- The choice is remembered in socketbin_settings.json with the other last-used values. The plan, build report and options text (labels=centered) show it. Default behaviour is unchanged when the option is off.
+
 ## 1.3.0
 - Command dialog with separate inputs (sockets file, bin name, total height, height units override, max hole depth, grid, walls, floor, adaptive walls, export, Advanced group). Inputs are validated with plain-language messages. Last values are remembered in socketbin_settings.json.
 - Plan confirmation unchanged; "No" or a "will not fit" message reopens the dialog with your values.

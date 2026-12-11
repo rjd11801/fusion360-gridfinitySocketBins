@@ -228,6 +228,8 @@ def check_options(o):
         raise ValueError("Wall between holes must not be negative.")
     if o["floor_inlay"] < 0 or o["floor_inlay"] != o["floor_inlay"]:
         raise ValueError("Pocket-floor disk thickness must be 0 or more.")
+    if core.normalize_label_mode(o.get("label_mode", core.LABEL_DEFAULT), strict=True) is None:
+        raise ValueError("Label placement must be Default or Centered.")
 
 
 def parse_options(text, d):
@@ -273,6 +275,11 @@ def parse_options(text, d):
             o["max_grid_y"] = int(v)
         elif k == "export":
             o["export"] = v in ("yes", "y", "1", "true", "on")
+        elif k in ("labels", "label_mode", "label_placement"):
+            m = core.normalize_label_mode(v, strict=True)
+            if m is None:
+                raise ValueError("labels must be default or centered")
+            o["label_mode"] = m
         else:
             raise ValueError("unknown option '%s'" % k)
     check_options(o)
@@ -723,6 +730,7 @@ DIALOG_DEFAULTS = dict(
     adaptive=True, web_floor=1.2, outer_floor=1.5,
     export=True,
     label_height=5.0, label_gap=2.0, inlay_depth=1.0, floor_inlay=0.6,
+    label_mode="default",
 )
 
 
@@ -743,6 +751,7 @@ def load_settings():
                     v[k] = sv
             elif isinstance(sv, (int, float)) and not isinstance(sv, bool):
                 v[k] = type(dv)(sv)
+        v["label_mode"] = core.normalize_label_mode(v.get("label_mode"))
     except Exception:
         pass
     return v
@@ -766,6 +775,7 @@ def options_from_values(v):
         floor_inlay=float(v["floor_inlay"]), label_height=float(v["label_height"]),
         label_gap=float(v["label_gap"]), inlay_depth=float(v["inlay_depth"]),
         max_grid_x=int(v["max_grid_x"]), max_grid_y=int(v["max_grid_y"]),
+        label_mode=core.normalize_label_mode(v.get("label_mode")),
     )
     if v["grid_auto"]:
         o["grid_x"] = o["grid_y"] = 0
@@ -840,6 +850,8 @@ def read_values(inputs):
     v["label_gap"] = float(g("label_gap").value)
     v["inlay_depth"] = float(g("inlay_depth").value)
     v["floor_inlay"] = float(g("floor_inlay").value)
+    item = g("label_mode").selectedItem
+    v["label_mode"] = core.LABEL_CENTERED if (item is not None and item.index == 1) else core.LABEL_DEFAULT
     return v
 
 
@@ -903,7 +915,7 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             cmd.isExecutedWhenPreEmpted = False
             cmd.okButtonText = "Plan bin..."
             try:
-                cmd.setDialogInitialSize(520, 760)
+                cmd.setDialogInitialSize(520, 800)
                 cmd.setDialogMinimumSize(440, 520)
             except Exception:
                 pass
@@ -934,6 +946,9 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             inp.addBoolValueInput("adaptive", "Adaptive walls (shrink only as needed)", True, "", bool(s["adaptive"]))
             inp.addFloatSpinnerCommandInput("web_floor", "   Thinnest wall between holes (mm)", "", 0.1, 20.0, 0.05, _clamp(s["web_floor"], 0.1, 20.0))
             inp.addFloatSpinnerCommandInput("outer_floor", "   Thinnest outer wall (mm)", "", 0.1, 20.0, 0.05, _clamp(s["outer_floor"], 0.1, 20.0))
+            dd = inp.addDropDownCommandInput("label_mode", "Label placement", adsk.core.DropDownStyles.TextListDropDownStyle)
+            dd.listItems.add("Default - label in front of each hole", s["label_mode"] != core.LABEL_CENTERED)
+            dd.listItems.add("Centered - front row above, back row below", s["label_mode"] == core.LABEL_CENTERED)
             inp.addBoolValueInput("export", "Export one 3MF + build report", True, "", bool(s["export"]))
             grp = inp.addGroupCommandInput("advGroup", "Advanced")
             grp.isExpanded = False

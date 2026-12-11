@@ -1,4 +1,4 @@
-SocketBin 1.3.0 - Fusion 360 script
+SocketBin 1.4.0 - Fusion 360 script
 =================================
 
 Builds a Gridfinity socket bin from a list of your sockets (.xlsx or .csv): one pocket per socket,
@@ -21,6 +21,12 @@ Run: Shift+S > Scripts > SocketBin > Run. A dialog asks for the sockets file, bi
 options (defaults: total height 40 mm, max hole depth 32 mm, automatic grid, 2.85 mm walls, 3 mm floor,
 adaptive walls 1.2 / 1.5 mm, export a 3MF). Your last values are remembered in socketbin_settings.json
 in this folder (delete it to reset).
+
+Label placement (v1.4.0): the dialog has a "Label placement" drop-down. Default puts each label in front of its
+hole, as before. Centered gathers all labels in the middle band of the bin: the front row's labels go ABOVE
+(behind) their holes and the back row's labels go BELOW (in front of) theirs (3 rows: rows 1-2 above, row 3
+below). The holes move out toward the front and back walls, never closer than "thinnest outer wall". If the rows
+do not fit, the usual "will not fit" message appears. The choice is remembered with your other values.
 
 Sockets file columns: label, hole_diameter_mm, hole_depth_mm, and optional row (1 = front row).
 Starter files and the full SocketBin User Guide are in the package (Starter Files, SocketBin User Guide).

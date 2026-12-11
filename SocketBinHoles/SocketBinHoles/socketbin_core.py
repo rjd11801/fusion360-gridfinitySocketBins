@@ -14,7 +14,7 @@ UNIT = 7.0        # Gridfinity height unit
 BASE = 5.0        # Gridfinity base (feet) height
 
 # Single source of truth for SocketBinHoles / SocketBin script versioning.
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # Adaptive walls (default on): shrink per-row webs only as much as needed.
 # Interior webs may go down to MIN_WEB_FLOOR (~3 perimeters at 0.4 mm nozzle).
@@ -29,7 +29,8 @@ DEFAULTS = dict(min_web=2.85, floor_min=3.0, height_units=0, grid_x=0, grid_y=0,
                 printer_x=270.0, printer_y=270.0, printer_z=270.0,
                 adaptive_walls=ADAPTIVE_WALLS,
                 min_web_floor=MIN_WEB_FLOOR,
-                min_outer_wall=MIN_OUTER_WALL)
+                min_outer_wall=MIN_OUTER_WALL,
+                label_mode="default")
 
 NS_MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 NS_REL_DOC = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -270,6 +271,29 @@ def _row_walls(lst, L, o):
     return outer, interior, adapted
 
 
+# Label placement. "default": every label sits in FRONT of its hole (toward -Y), as before.
+# "centered": labels are gathered in the middle band of the bin. The front half of the rows put their
+# labels BEHIND (above) their holes, the back half in FRONT of (below) theirs, so all labels end up
+# in the middle and the holes move out toward the long outer edges. Front = low Y (row 1).
+LABEL_DEFAULT = "default"
+LABEL_CENTERED = "centered"
+
+
+def normalize_label_mode(v, strict=False):
+    """'default' / 'centered' from a setting or typed text. Unknown text: default (None when strict)."""
+    t = str(v if v is not None else "").strip().lower()
+    if t in ("", "default", "d", "normal", "off", "0", "no"):
+        return LABEL_DEFAULT
+    if t in ("centered", "centred", "center", "centre", "c", "middle", "on", "1", "yes"):
+        return LABEL_CENTERED
+    return None if strict else LABEL_DEFAULT
+
+
+def label_above(r, n_rows):
+    """Centered mode: True when row index r (0 = front) puts its labels behind (above) its holes."""
+    return 2 * r < n_rows
+
+
 def _band(lst, o):
     return max([k["d"] for k in lst] + [0.0]) + o["label_gap"] + o["label_height"]
 
@@ -346,6 +370,34 @@ class NoFit(Exception):
 
     def human_message(self):
         return self._human if self._human else "\n".join(self.lines)
+
+
+def _check_centered_layout(holes, L, W, o):
+    """Centered mode safety net: no label may touch a hole, the first/last hole edges keep the outer wall.
+    Raises NoFit (plain-language message) if the layout is not valid; by construction it should always pass."""
+    lh = float(o["label_height"])
+    outer_f = float(o.get("min_outer_wall", MIN_OUTER_WALL)) if o.get("adaptive_walls", ADAPTIVE_WALLS) else float(o["min_web"])
+    problems = []
+    for h in holes:
+        if not h["label"]:
+            continue
+        lx0, lx1 = h["x"] - h["label_w"] / 2.0, h["x"] + h["label_w"] / 2.0
+        ly0, ly1 = h["label_y"], h["label_y"] + lh
+        for g in holes:
+            r = g["d"] / 2.0
+            if lx0 < g["x"] + r - 1e-9 and lx1 > g["x"] - r + 1e-9 and ly0 < g["y"] + r - 1e-9 and ly1 > g["y"] - r + 1e-9:
+                problems.append("The label '%s' would overlap the hole '%s'." % (h["label"], g["label"]))
+    if holes:
+        front = min(g["y"] - g["d"] / 2.0 for g in holes)
+        back = W - max(g["y"] + g["d"] / 2.0 for g in holes)
+        bad = [("front", front)] if front < outer_f - 1e-6 else []
+        bad += [("back", back)] if back < outer_f - 1e-6 else []
+        for side, wall in bad:
+            problems.append("The %s outer wall would be only %s mm (minimum %s mm)." % (side, num(round(wall, 2)), num(outer_f)))
+    if problems:
+        lines = ["With centered labels these sockets don't fit on a %s x %s mm bin." % (num(L), num(W))] + problems
+        lines.append("Use the default label placement, a deeper grid, or fewer rows.")
+        raise NoFit(lines, human="\n".join(lines))
 
 
 def _next_grid_length(min_rail):
@@ -444,13 +496,22 @@ def plan(socks, **kw):
         depth_gaps = [depth_budget / (len(rows) + 1)] * (len(rows) + 1)
         depth_adapted = False
     # Front-to-back: cumulative gap before each row band.
+    centered = normalize_label_mode(o.get("label_mode")) == LABEL_CENTERED
     holes = []
     y_cursor = 0.0
     for r, row in enumerate(rows):
         y_cursor += depth_gaps[r]
         outer, interior, adapted = _row_walls(row, L, o)
         dmax = max(k["d"] for k in row)
-        y = y_cursor + o["label_gap"] + o["label_height"] + dmax / 2
+        above = centered and label_above(r, len(rows))
+        if above:
+            # centered mode, front half: holes at the front of the band, labels behind them
+            y = y_cursor + dmax / 2
+            row_label_y = y_cursor + dmax + o["label_gap"]
+        else:
+            y = y_cursor + o["label_gap"] + o["label_height"] + dmax / 2
+            row_label_y = y_cursor          # used by centered mode only (labels at the band's front edge)
+        row_start = len(holes)
         if abs(outer - interior) < 1e-9:
             if adapted:
                 wall_txt = "web %s mm (adapted from %s)" % (num(round(outer, 3)), num(o["min_web"]))
@@ -472,14 +533,29 @@ def plan(socks, **kw):
             for ch in k["label"]:
                 lw += 0.39 if ch in ".,:;!| " else 0.78
             lw *= o["label_height"]
-            if k["label"] and lw > k["d"] + interior - 0.5:
+            if k["label"] and not centered and lw > k["d"] + interior - 0.5:
                 warnings.append("label '%s' (~%s mm wide) may run into its neighbours (space %s mm)" % (
                     k["label"], num(round(lw, 1)), num(round(k["d"] + interior, 1))))
             holes.append(dict(k, row=r + 1, x=x, y=y, cut=cut, web=interior, outer_web=outer,
-                              label_y=y - k["d"] / 2 - o["label_gap"] - o["label_height"]))
+                              label_y=(row_label_y if centered else y - k["d"] / 2 - o["label_gap"] - o["label_height"]),
+                              label_side=("above" if above else "below"), label_w=lw))
+        if centered:
+            rh = holes[row_start:]
+            for a, b in zip(rh, rh[1:]):
+                if a["label"] and b["label"] and (a["label_w"] + b["label_w"]) / 2 > (b["x"] - a["x"]) - 0.5:
+                    warnings.append("labels '%s' and '%s' (~%s and ~%s mm wide) may run into each other (centres %s mm apart)" % (
+                        a["label"], b["label"], num(round(a["label_w"], 1)), num(round(b["label_w"], 1)),
+                        num(round(b["x"] - a["x"], 1))))
         y_cursor += bands[r]
     y_cursor += depth_gaps[-1]
     row_gap = depth_gaps[0]  # front outer; kept for callers expecting a scalar
+    if centered:
+        _check_centered_layout(holes, L, W, o)
+        label_note = "centered (labels in the middle band: " + "; ".join(
+            "row %d labels %s holes" % (n + 1, "behind" if label_above(n, len(rows)) else "in front of") for n in range(len(rows))) + ")"
+    else:
+        label_note = "default (each label in front of its hole)"
+    report.append("  Label placement: " + label_note)
     if depth_adapted:
         report.append("  Row depth gaps adapted: %s" % ", ".join(num(round(g, 3)) for g in depth_gaps))
     for k in socks:
@@ -498,7 +574,8 @@ def plan(socks, **kw):
     else:
         report.append("  Snapmaker U1 check: OK (%s x %s x %s mm fits %s x %s x %s mm)" % (num(L), num(W), num(H), num(px), num(py), num(pz)))
     return dict(gx=p["gx"], gy=p["gy"], L=L, W=W, H=H, hu=hu, top_z=top_z, rows=rows, row_gap=row_gap,
-                bands=bands, holes=holes, report=report, warnings=warnings, opts=o, version=VERSION)
+                bands=bands, holes=holes, report=report, warnings=warnings, opts=o, version=VERSION,
+                label_mode=(LABEL_CENTERED if centered else LABEL_DEFAULT), label_note=label_note)
 
 
 # ------------------------------------------------------------------ 2-part 3MF for Snapmaker Orca

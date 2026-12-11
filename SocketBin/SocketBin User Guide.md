@@ -1,6 +1,6 @@
 # SocketBin User Guide
 
-*Version 1.3.0  -  a Fusion 360 script that builds Gridfinity socket bins from a spreadsheet*
+*Version 1.4.0  -  a Fusion 360 script that builds Gridfinity socket bins from a spreadsheet*
 
 ## 1. What SocketBin does
 
@@ -78,6 +78,7 @@ Your last used values and the last sockets file are remembered between runs (sto
 | Adaptive walls | on | On: a row only gets thinner walls when it has to. Off: walls never go below the target wall, which gives a bigger bin. |
 | Thinnest wall between holes (mm) | 1.2 | The lowest wall thickness allowed between two pockets when adaptive walls is on (about 3 perimeters of a 0.4 mm nozzle). |
 | Thinnest outer wall (mm) | 1.5 | The lowest wall thickness allowed between a pocket and the outside edge of the bin. |
+| Label placement | Default | Default puts each label in front of its pocket. Centered gathers every label in the middle band of the bin: the front row's labels go above (behind) their pockets and the back row's labels go below (in front of) theirs (with 3 rows, rows 1-2 above and row 3 below). The pockets move out toward the front and back walls, never closer than the thinnest outer wall. If the rows do not fit you get the usual message. Remembered between runs. |
 | Export one 3MF + build report | on | Writes <bin name>.3mf and <bin name> - build report.txt into a folder named after the bin, next to your sockets file. Off: only the Fusion design is built. |
 | Advanced: pocket-floor disk thickness (mm) | 0.6 | Thickness of the colored disk inlaid in each pocket bottom. 0 turns it off. If the minimum floor is too thin to keep 0.8 mm of bin material under the disk, it is reduced or disabled and the build report says so. |
 | Advanced: label text height (mm) | 5 | Height of the label digits. |

@@ -1,6 +1,6 @@
 # SocketBinHoles User Guide
 
-*Version 1.1.0  -  a Fusion 360 script that cuts socket pockets and labels into a bin you already have*
+*Version 1.2.0  -  a Fusion 360 script that cuts socket pockets and labels into a bin you already have*
 
 ## 1. What SocketBinHoles does
 
@@ -71,10 +71,11 @@ Run the installer from a newer package to update. To uninstall run Uninstall-Soc
 4. The script checks the selection: it must be a solid body, the top must face +Z and be the highest surface of the body.
 5. First input box: the measured size of the body is shown. Enter three values separated by commas: top inset, base-region height, minimum floor, in mm. Default 1,5,3 (explained in section 5).
 6. Second input box: pocket-floor disk thickness in mm. Default 0.6. Enter 0 to skip the colored floors.
-7. Choose your sockets .xlsx or .csv file.
-8. A plan window lists the number of sockets and rows, the measured body size, the deepest hole, the floor left above the base, each row's wall thickness and any warnings. Choose Yes to cut, or No to stop without any change.
-9. The script checks every pocket against the solid body, then cuts the pockets, the label pockets and the optional floor recesses, and creates the white label and floor bodies.
-10. A final message reports how many pocket floors were expected, created and colored, how many holes and label solids were made, and any warnings. Save the result as a NEW design.
+7. Third input box: label placement. Type default (each label in front of its pocket) or centered (all labels in the middle band of the bin: the front row's labels above their pockets, the back row's labels below theirs). Your last choice is filled in and remembered.
+8. Choose your sockets .xlsx or .csv file.
+9. A plan window lists the number of sockets and rows, the measured body size, the deepest hole, the floor left above the base, each row's wall thickness and any warnings. Choose Yes to cut, or No to stop without any change.
+10. The script checks every pocket against the solid body, then cuts the pockets, the label pockets and the optional floor recesses, and creates the white label and floor bodies.
+11. A final message reports how many pocket floors were expected, created and colored, how many holes and label solids were made, and any warnings. Save the result as a NEW design.
 
 ## 5. The inputs, one by one
 

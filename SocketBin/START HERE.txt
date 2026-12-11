@@ -1,4 +1,4 @@
-SocketBin 1.3.0 - START HERE
+SocketBin 1.4.0 - START HERE
 ===========================
 
 SocketBin is a Fusion 360 script that builds a Gridfinity socket bin from a list of your sockets

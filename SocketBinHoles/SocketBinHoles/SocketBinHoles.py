@@ -54,6 +54,18 @@ def white(design,bodies):
         if not changed:raise RuntimeError('Assign white to Labels manually.')
     for b in bodies:b.appearance=ap
 
+SETTINGS=os.path.join(HERE,'socketbinholes_settings.json')
+def last_label_mode():
+    try:
+        import json
+        with open(SETTINGS,'r',encoding='utf-8') as fh:return core.normalize_label_mode(json.load(fh).get('label_mode'))
+    except Exception:return core.LABEL_DEFAULT
+def save_label_mode(mode):
+    try:
+        import json
+        with open(SETTINGS,'w',encoding='utf-8') as fh:json.dump({'label_mode':mode},fh,indent=1)
+    except Exception:pass   # remembering the choice is a convenience; never block a run
+
 def run(context):
     app=adsk.core.Application.get();ui=app.userInterface;made=[];stage='setup'
     floors_created=0;floors_colored=0;floors_expected=0;floor_warnings=[]
@@ -87,16 +99,26 @@ def run(context):
             cap=max(0.0,round(floor-0.8,3))
             floor_inlay=cap if cap>=0.2 else 0.0
             floor_warnings.append('Thin-floor safety cap: floor_inlay now %g mm.'%floor_inlay)
+        label_mode=last_label_mode()
+        while True:
+            answer,cancel=ui.inputBox('Label placement - type default or centered (your last choice is filled in).\n  default  = each label in FRONT of its hole.\n  centered = labels gathered in the middle of the bin: the front row\'s labels go ABOVE (behind) their holes, the back row\'s labels go BELOW (in front of) theirs.',
+                                      'SocketBinHoles %s — label placement'%VERSION,label_mode)
+            if cancel:return
+            picked=core.normalize_label_mode(answer,strict=True)
+            if picked:label_mode=picked;break
+            ui.messageBox('Please type  default  or  centered.','SocketBinHoles %s — label placement'%VERSION)
+        save_label_mode(label_mode)
         fd=ui.createFileDialog();fd.title='Sockets spreadsheet or CSV (SocketBinHoles %s)'%VERSION;fd.filter='Socket lists (*.xlsx;*.csv)'
         if fd.showOpen()!=adsk.core.DialogResults.DialogOK:return
         try:
-            sockets,_=core.read_list(fd.filename);p=layout(sockets,L,W,H,margin,base,floor)
+            sockets,_=core.read_list(fd.filename);p=layout(sockets,L,W,H,margin,base,floor,label_mode)
         except core.NoFit as e:
             # Human-readable rail/fit error only; keep traceback out of the main dialog.
             ui.messageBox(e.human_message(),'SocketBinHoles %s — will not fit'%VERSION)
             return
         summary=['SocketBinHoles %s'%VERSION]
         summary.extend(p.get('report') or [])
+        summary.append('Label placement: '+p.get('label_note','default'))
         if p.get('warnings'):
             summary.append('');summary.extend(p['warnings'])
         msg='%d sockets, %d rows; existing %.3f x %.3f x %.3f mm body.\nDeepest hole %.3f mm; floor above base %.3f mm.\n5 mm bold labels, 1 mm flush inlays.\nNo feet or exterior reconstruction.\n\n%s\n\nProceed?'%(len(sockets),len(p['rows']),L,W,H,max(h['depth'] for h in sockets),H-base-max(h['depth'] for h in sockets),'\n'.join(summary))
